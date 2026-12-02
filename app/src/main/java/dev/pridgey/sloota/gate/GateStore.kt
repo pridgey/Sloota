@@ -116,6 +116,7 @@ class GateStore(context: Context) {
         extensions = o.optInt("ext"),
         windowStart = o.optInt("ws", -1),
         windowEnd = o.optInt("we", -1),
+        afterHoursMs = o.optLong("after"),
     )
 
     private fun write(d: AppDay) = JSONObject()
@@ -128,6 +129,7 @@ class GateStore(context: Context) {
         .put("ext", d.extensions)
         .put("ws", d.windowStart)
         .put("we", d.windowEnd)
+        .put("after", d.afterHoursMs)
 
     private companion object {
         const val KEY_LIMITS = "limits"

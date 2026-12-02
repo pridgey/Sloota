@@ -155,11 +155,16 @@ object Gate {
     private fun windowFor(app: Targets.App, dayKey: String): Pair<Int, Int>? =
         (weekHours(app)[LocalDate.parse(dayKey).dayOfWeek] as? DayHours.Open)?.let { it.start to it.end }
 
+    /** Outside the open hours, the added time is also time the app may be used before they open again. */
     fun addTime(app: Targets.App, minutes: Int) {
         accrue()
         val today = todayRecords()
-        today[app.id] = Rules.extend(today.getValue(app.id), minutes * 60_000L)
-        EventLog.write("gate_more", app.packages.first()) { put("min", minutes) }
+        val outside = !inHours(app)
+        today[app.id] = Rules.extend(today.getValue(app.id), minutes * 60_000L, outside)
+        EventLog.write("gate_more", app.packages.first()) {
+            put("min", minutes)
+            put("after_hours", outside)
+        }
         save(force = true)
     }
 
@@ -184,7 +189,7 @@ object Gate {
         val d = day(app)
         val kind = when {
             d.phase == Phase.DONE -> EndKind.BLOCKED
-            d.phase == Phase.OPEN && !inHours(app) -> EndKind.CLOSED_HOURS
+            d.phase == Phase.OPEN && !inHours(app) && d.afterHoursMs <= 0 -> EndKind.CLOSED_HOURS
             else -> return false
         }
         EventLog.write("gate_block", app.packages.first()) { put("why", if (kind == EndKind.BLOCKED) "done" else "hours") }
@@ -230,8 +235,8 @@ object Gate {
         accrue()
         val app = current ?: return save(force = false)
         var now = day(app)
-        var why = "budget"
-        if (openedInWindow && now.phase == Phase.OPEN && !inHours(app)) {
+        var why = if (inHours(app)) "budget" else "after_hours"
+        if (openedInWindow && now.phase == Phase.OPEN && !inHours(app) && now.afterHoursMs <= 0) {
             // The open hours ended mid-session.
             now = Rules.closeWindow(now)
             todayRecords()[app.id] = now
@@ -277,7 +282,7 @@ object Gate {
             val delta = (now - lastTick).takeIf { it in 1..MAX_GAP_MS } ?: 0L
             if (delta > 0) {
                 val today = todayRecords()
-                today[app.id] = Rules.addUse(today.getValue(app.id), delta)
+                today[app.id] = Rules.addUse(today.getValue(app.id), delta, outsideHours = !inHours(app))
                 dirty = true
             }
         }

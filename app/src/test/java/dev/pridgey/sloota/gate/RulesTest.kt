@@ -187,6 +187,46 @@ class RulesTest {
     }
 
     @Test
+    fun `more time outside the hours lets a timeboxed app run that long`() {
+        // Hours ended mid-session and the session ended: closed, no limit.
+        val closed = Rules.end(Rules.closeWindow(AppDay(windowStart = h(18), windowEnd = h(21), usedMs = 40 * min)))
+        val more = Rules.extend(closed, 10 * min, outsideHours = true)
+        assertEquals(Phase.OPEN, more.phase)
+        assertEquals(10 * min, more.afterHoursMs)
+        assertEquals(1, more.extensions)
+        val partway = Rules.addUse(more, 4 * min, outsideHours = true)
+        assertEquals(Phase.OPEN, partway.phase)
+        assertEquals(6 * min, partway.afterHoursMs)
+        val spent = Rules.addUse(partway, 6 * min, outsideHours = true)
+        assertEquals(Phase.WINDING_DOWN, spent.phase)
+        assertEquals(0L, spent.afterHoursMs)
+        // Winding down from added time ends back in OPEN: the hours keep it shut, not the budget.
+        assertEquals(Phase.OPEN, Rules.end(spent).phase)
+    }
+
+    @Test
+    fun `more time outside the hours also pays for a spent budget`() {
+        var d = AppDay(limitMs = 30 * min, windowStart = h(18), windowEnd = h(21))
+        d = Rules.end(Rules.addUse(d, 30 * min))
+        assertEquals(Phase.DONE, d.phase)
+        d = Rules.extend(d, 10 * min, outsideHours = true)
+        assertEquals(Phase.OPEN, d.phase)
+        assertEquals(10 * min, d.remainingMs)
+        d = Rules.addUse(d, 10 * min, outsideHours = true)
+        assertEquals(Phase.WINDING_DOWN, d.phase)
+        assertEquals(Phase.DONE, Rules.end(d).phase)
+    }
+
+    @Test
+    fun `use inside the hours leaves added after-hours time alone`() {
+        val d = AppDay(afterHoursMs = 5 * min)
+        val used = Rules.addUse(d, 3 * min, outsideHours = false)
+        assertEquals(5 * min, used.afterHoursMs)
+        assertEquals(Phase.OPEN, used.phase)
+        assertEquals(0L, Rules.extend(AppDay(limitMs = 30 * min), 5 * min).afterHoursMs)
+    }
+
+    @Test
     fun `hours changes apply right away`() {
         val set = Rules.applyWindow(AppDay(), h(18) to h(21))
         assertEquals(h(18), set.windowStart)

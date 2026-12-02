@@ -116,6 +116,7 @@ private fun hoursLabel(rule: DayHours) = when (rule) {
 private fun status(app: Targets.App, day: AppDay): String = when {
     day.phase == Phase.DONE -> "Done for today"
     day.phase == Phase.WINDING_DOWN -> "Wrapping up at the next good stop"
+    !Gate.inHours(app) && day.afterHoursMs > 0 -> "${minutes(day.afterHoursMs)} of added time left"
     !Gate.inHours(app) -> Gate.opensLabel(app)?.let { "Opens $it" } ?: "Closed"
     day.limited -> "${minutes(day.usedMs)} of ${minutes(day.budgetMs)}"
     Gate.closesLabel(app) != null -> "Open until ${Gate.closesLabel(app)} · ${minutes(day.usedMs)} today"
@@ -316,19 +317,17 @@ fun AppScreen(app: Targets.App, onBack: () -> Unit) {
                 )
             }
 
-            if (day.limited && !openNow) {
+            // Inside open hours with no limit there's nothing to add to.
+            if (day.limited || !openNow) {
                 Section("More time today") {
                     Text(
-                        "${app.name} is outside its open hours, so there's no more time" +
-                            (Gate.opensLabel(app)?.let { " until $it." } ?: "."),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else if (day.limited) {
-                Section("More time today") {
-                    Text(
-                        "Pick how much, then press and hold.",
+                        if (openNow) {
+                            "Pick how much, then press and hold."
+                        } else {
+                            "${app.name} is outside its open hours" + (Gate.opensLabel(app)?.let { " until $it" } ?: "") +
+                                ". Added time lets you use it anyway, then it winds down at a good place to stop. " +
+                                "Pick how much, then press and hold."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

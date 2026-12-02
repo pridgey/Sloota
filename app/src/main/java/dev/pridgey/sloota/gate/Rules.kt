@@ -18,6 +18,7 @@ import java.util.Locale
  *
  * An app can also have open hours (a timebox). Outside them it's closed. When they end mid-session
  * it winds down the same way, but ends back in OPEN, since the hours (not the budget) are what closed it.
+ * More time added while it's closed also buys that much use outside the hours ([AppDay.afterHoursMs]).
  */
 enum class Phase { OPEN, WINDING_DOWN, DONE }
 
@@ -51,6 +52,8 @@ data class AppDay(
     /** Today's open hours as minutes after midnight; -1 for none. End may be before start (overnight). */
     val windowStart: Int = -1,
     val windowEnd: Int = -1,
+    /** Added time still left to use outside the open hours. */
+    val afterHoursMs: Long = 0,
 ) {
     val limited: Boolean get() = limitMs > 0
     val windowed: Boolean get() = Rules.validWindow(windowStart, windowEnd)
@@ -69,10 +72,23 @@ object Rules {
     fun dayKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(epochMs).atZone(zone).minusHours(DAY_START_HOUR).toLocalDate().toString()
 
-    /** Adds foreground time. Starts the wind-down when the budget runs out. */
-    fun addUse(day: AppDay, ms: Long): AppDay {
+    /**
+     * Adds foreground time. Starts the wind-down when the budget runs out, or when time used [outsideHours]
+     * uses up the added after-hours time.
+     */
+    fun addUse(day: AppDay, ms: Long, outsideHours: Boolean = false): AppDay {
         if (ms <= 0) return day
         val used = day.usedMs + ms
+        if (outsideHours && day.phase == Phase.OPEN && day.afterHoursMs > 0) {
+            val left = (day.afterHoursMs - ms).coerceAtLeast(0)
+            val spent = left == 0L || (day.limited && used >= day.budgetMs)
+            return day.copy(
+                usedMs = used,
+                afterHoursMs = left,
+                phase = if (spent) Phase.WINDING_DOWN else Phase.OPEN,
+                windStartMs = if (spent) used else day.windStartMs,
+            )
+        }
         return if (day.phase == Phase.OPEN && day.limited && used >= day.budgetMs) {
             day.copy(usedMs = used, phase = Phase.WINDING_DOWN, windStartMs = used)
         } else {
@@ -194,9 +210,19 @@ object Rules {
 
     const val DAY_MIN = 24 * 60
 
-    fun extend(day: AppDay, ms: Long): AppDay {
-        val more = day.copy(extraMs = day.extraMs + ms, extensions = day.extensions + 1)
-        return if (more.usedMs < more.budgetMs) more.copy(phase = Phase.OPEN, windStartMs = 0) else more
+    /**
+     * Adds time from Sloota. It always raises the budget. Added [outsideHours], it's also time the app may be
+     * used outside its open hours, so a timeboxed app can get more too.
+     */
+    fun extend(day: AppDay, ms: Long, outsideHours: Boolean = false): AppDay {
+        val more = day.copy(
+            extraMs = day.extraMs + ms,
+            extensions = day.extensions + 1,
+            afterHoursMs = day.afterHoursMs + if (outsideHours) ms else 0,
+        )
+        val budgetLeft = !more.limited || more.usedMs < more.budgetMs
+        val hoursLeft = !outsideHours || more.afterHoursMs > 0
+        return if (budgetLeft && hoursLeft) more.copy(phase = Phase.OPEN, windStartMs = 0) else more
     }
 
     /**

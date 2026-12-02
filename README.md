@@ -19,7 +19,8 @@ Days start at 4 AM.
 **Open hours** (per app): set hours for each day of the week, or mark a day as any time or closed. Hours can run past
 midnight and belong to the day they start on, so Friday 10 PM to 1 AM stays open into Saturday. They follow Sloota's
 day, so they can start at 4 AM at the earliest and end by 4 AM the next morning. Outside them the app
-stays closed, and More time can't open it. When the hours end mid-session, the app winds down to the next stopping
+stays closed unless you add More time, which then also lets you use it that long outside the hours before it winds
+down again. When the hours end mid-session, the app winds down to the next stopping
 point like a limit does. With a daily limit too, the limit only counts inside the hours and whichever runs out first
 ends the session. Changes to hours apply right away.
 **Stop screen** stays up until you tap Okay (which goes home) or navigate away. Sloota holds audio focus while it's up.
